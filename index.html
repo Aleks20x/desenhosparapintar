@@ -1,0 +1,837 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Jogo de Colorir + Álbum Virtual</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: sans-serif;
+      background: #18181b;
+      color: #fff;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      padding: 12px;
+      overflow-x: hidden;
+      min-height: 100vh;
+    }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      justify-content: center;
+      z-index: 10;
+      max-width: 900px;
+    }
+    .canvas-viewport {
+      width: 600px;
+      max-width: 100%;
+      aspect-ratio: 600 / 750;
+      background: #27272a;
+      border-radius: 8px;
+      overflow: hidden;
+      position: relative;
+      touch-action: none;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    canvas {
+      background: #fff;
+      width: 100%;
+      height: 100%;
+      display: block;
+      position: absolute;
+      top: 0;
+      left: 0;
+      transform-origin: 0 0;
+      touch-action: none;
+      cursor: crosshair;
+    }
+    button, input, select {
+      padding: 6px 10px;
+      border-radius: 6px;
+      border: none;
+      font-size: 14px;
+      cursor: pointer;
+    }
+    button {
+      background: #3f3f46;
+      color: #fff;
+    }
+    button:active { opacity: 0.8; }
+    button.active {
+      outline: 2px solid #22c55e;
+      font-weight: bold;
+    }
+    button.save-btn { background: #16a34a; font-weight: bold; }
+    button.album-btn { background: #6366f1; font-weight: bold; }
+    button.danger-btn { background: #dc2626; font-size: 12px; padding: 4px 8px; }
+    button.small-btn { font-size: 12px; padding: 4px 8px; }
+    .hint {
+      font-size: 12px;
+      color: #a1a1aa;
+      text-align: center;
+      margin-top: -4px;
+    }
+
+    /* Estilos do Modal do Álbum */
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.88);
+      z-index: 100;
+      display: none;
+      flex-direction: column;
+      padding: 16px;
+      overflow-y: auto;
+    }
+    .modal-overlay.open { display: flex; }
+    .modal-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      max-width: 900px;
+      width: 100%;
+      margin: 0 auto 16px auto;
+      padding-bottom: 10px;
+      border-bottom: 1px solid #3f3f46;
+    }
+    .modal-header h2 { margin: 0; font-size: 20px; }
+    .gallery-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+      gap: 14px;
+      max-width: 900px;
+      width: 100%;
+      margin: 0 auto;
+    }
+    .card {
+      background: #27272a;
+      border-radius: 10px;
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      border: 1px solid #3f3f46;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+      text-align: center;
+    }
+    .card img {
+      width: 100%;
+      aspect-ratio: 600 / 750;
+      object-fit: contain;
+      background: #fff;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .card-title {
+      font-size: 13px;
+      font-weight: bold;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .card-sub { font-size: 11px; color: #a1a1aa; }
+    .card-actions { display: flex; gap: 4px; justify-content: center; flex-wrap: wrap; }
+    .badge-base {
+      background: #2563eb;
+      color: #fff;
+      font-size: 10px;
+      padding: 2px 6px;
+      border-radius: 99px;
+      display: inline-block;
+      margin: 0 auto;
+    }
+    .empty-msg {
+      grid-column: 1 / -1;
+      text-align: center;
+      color: #a1a1aa;
+      padding: 40px 10px;
+      font-size: 15px;
+    }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <select id="presetSelect">
+      <option value="">Escolher desenho...</option>
+    </select>
+    <input type="url" id="urlInput" placeholder="Cole a URL da imagem (.png/.jpg)" style="width:200px;" />
+    <button id="loadBtn">Carregar</button>
+    <button id="bucketBtn" class="active">Balde</button>
+    <button id="brushBtn">Pincel</button>
+    <button id="panBtn" title="Mover imagem com zoom">✋ Mover</button>
+    <input type="color" id="colorPicker" value="#22c55e" title="Escolher Cor" />
+    <input type="range" id="sizeRange" min="2" max="30" value="8" title="Tamanho do Pincel" />
+    <button id="undoBtn">Desfazer</button>
+    <button id="zoomOutBtn" title="Diminuir Zoom">- Zoom</button>
+    <button id="zoomInBtn" title="Aumentar Zoom">+ Zoom</button>
+    <button id="resetZoomBtn" title="Resetar Zoom">100%</button>
+    <button id="saveVersionBtn" class="save-btn">💾 Salvar Versão</button>
+    <button id="openAlbumBtn" class="album-btn">📁 Meu Álbum</button>
+  </div>
+  <div class="hint">Mobile: 2 dedos para zoom/mover • PC: Roda do mouse para zoom (até 10x) e botão ✋ Mover ou botão direito para arrastar</div>
+
+  <div class="canvas-viewport" id="viewport">
+    <canvas id="board" width="600" height="750"></canvas>
+  </div>
+
+  <!-- Modal do Álbum Virtual -->
+  <div class="modal-overlay" id="albumModal">
+    <div class="modal-header">
+      <div style="display:flex; align-items:center; gap:10px;">
+        <button id="albumBackBtn" style="display:none;">⬅ Voltar às Pastas</button>
+        <h2 id="albumTitle">📁 Meu Álbum de Colorir</h2>
+      </div>
+      <button id="closeAlbumBtn">✖ Fechar</button>
+    </div>
+    <div class="gallery-grid" id="albumGrid"></div>
+  </div>
+
+  <script>
+    const IMAGES = [
+      { name: "Modelo1", url: "https://img.imprimirepintar.com.br/storage/desenhos/capivara-aniversario-bolo-baloes-colorir.png" },
+      { name: "Modelo2", url: "https://img.imprimirepintar.com.br/storage/desenhos/capivara-pizza-cogumelos-pepperoni-colorir.png" },
+      { name: "Modelo3", url: "https://img.imprimirepintar.com.br/storage/desenhos/capivara-estilo-dora-aventureira-colorir.png" },
+      { name: "Modelo4", url: "https://img.imprimirepintar.com.br/storage/desenhos/capivara-boia-flamingo-colorir.png" },
+      { name: "Modelo5", url: "https://img.imprimirepintar.com.br/storage/desenhos/imprimir-capivara-kawaii-sorvete-coracoes.jpg" },
+      { name: "Modelo6", url: "https://img.imprimirepintar.com.br/storage/desenhos/imprimir-capivara-fazendeira-roupas-variadas.jpg" },
+      { name: "Modelo7", url: "https://img.imprimirepintar.com.br/storage/desenhos/imprimir-capivara-kawaii-baloes-coracao-estrela-lua.jpg" },
+      { name: "Modelo8", url: "https://img.imprimirepintar.com.br/storage/desenhos/capivara-ouvindo-musica-com-chocolate-quente.jpg" },
+      { name: "Modelo9", url: "https://img.imprimirepintar.com.br/storage/desenhos/capivara-chef-e-gatinho-assando-cookies.jpg" },
+      { name: "Modelo10", url: "https://img.imprimirepintar.com.br/storage/desenhos/capivara-na-banheira-com-passarinho.webp" },
+      { name: "Modelo11", url: "https://img.imprimirepintar.com.br/storage/desenhos/boneca-fadinha-imprimir-e-pintar.jpg" },
+      { name: "Modelo12", url: "https://img.imprimirepintar.com.br/storage/desenhos/boneca-pano-novelo-estrelas.jpg" },
+      { name: "Modelo13", url: "https://img.imprimirepintar.com.br/storage/desenhos/boneca-chibi-touca-morangos-vestido-babados.jpg" },
+      { name: "Modelo14", url: "https://img.imprimirepintar.com.br/storage/desenhos/menina-macacao-gato-cauda-laco.jpg" },
+      { name: "Modelo15", url: "https://img.imprimirepintar.com.br/storage/desenhos/imprimir-boneca-de-papel-com-roupas-e-acessorios.jpg" },
+      { name: "Modelo16", url: "https://img.imprimirepintar.com.br/storage/desenhos/imprimir-boneca-kawaii-roupas-acessorios.jpg" },
+      { name: "Modelo17", url: "https://img.imprimirepintar.com.br/storage/desenhos/personagens-animais-fofos-passeando-barco.jpg" },
+      { name: "Modelo18", url: "https://img.imprimirepintar.com.br/storage/desenhos/imprimir-lambreta-urso-bobbie-goods-pato-padaria.jpg" },
+      { name: "Modelo19", url: "https://img.imprimirepintar.com.br/storage/desenhos/desenho-para-colorir-bobbie-goods-na-cozinha-1742048275.jpg" },
+      { name: "Modelo20", url: "https://img.imprimirepintar.com.br/storage/desenhos/festa-de-aniversario-bobbie-goods-para-colorir-e-imprimir-1742048931.jpg" },
+      { name: "Modelo21", url: "https://img.imprimirepintar.com.br/storage/desenhos/imprimir-gato-torta-chantilly-outono.jpg" },
+      { name: "Modelo22", url: "https://img.imprimirepintar.com.br/storage/desenhos/imprimir-ursinho-teddy-bear-presente-colorir.jpg" },
+      { name: "Modelo23", url: "https://img.imprimirepintar.com.br/storage/desenhos/imprimir-elefante-fofo-pintor-com-macacao-e-pincel.jpg" },
+      { name: "Modelo24", url: "https://img.imprimirepintar.com.br/storage/desenhos/cupcake-gatinho-fofo-com-coracoes-estrelas-colorir.png" },
+      { name: "Modelo25", url: "https://img.imprimirepintar.com.br/storage/desenhos/filhote-de-tigre-kawaii-folhas-cauda-listrada.jpg" },
+      { name: "Modelo26", url: "https://img.imprimirepintar.com.br/storage/desenhos/filhote-pinguim-cachecol-bloco-de-gelo-respingos-neve.jpg" },
+      { name: "Modelo27", url: "https://img.imprimirepintar.com.br/storage/desenhos/gato-astronauta-acenando-lua-foguete.jpg" },
+      { name: "Modelo28", url: "https://img.imprimirepintar.com.br/storage/desenhos/imprimir-stitch-na-lua-com-estrelas.jpg" },
+      { name: "Modelo29", url: "https://img.imprimirepintar.com.br/storage/desenhos/stitch-oculos-e-sorvete-colorir-e-imprimir.png" },
+      { name: "Modelo30", url: "https://img.imprimirepintar.com.br/storage/desenhos/stitch-hibisco-ohana-colorir.jpg" },
+      {name: "Modelo31", url: "https://raw.githubusercontent.com/Aleks20x/teste-gato-preto/refs/heads/main/Gemini_Generated_Image_ac0ce90f2312c3fe.jpeg" },
+      {name: "Modelo32", url: "https://raw.githubusercontent.com/Aleks20x/teste-gato-preto/refs/heads/main/desenho%20jully.jpeg" }
+    ];
+
+    const viewport = document.getElementById("viewport");
+    const canvas = document.getElementById("board");
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    const select = document.getElementById("presetSelect");
+    const urlInput = document.getElementById("urlInput");
+    const colorPicker = document.getElementById("colorPicker");
+    const sizeRange = document.getElementById("sizeRange");
+    const bucketBtn = document.getElementById("bucketBtn");
+    const brushBtn = document.getElementById("brushBtn");
+    const panBtn = document.getElementById("panBtn");
+    const resetZoomBtn = document.getElementById("resetZoomBtn");
+
+    let mode = "bucket"; // "bucket" | "brush" | "pan"
+    let drawing = false;
+    let isPanningMouse = false;
+    let lastPanMouse = { x: 0, y: 0 };
+
+    let currentDrawingKey = "livre";
+    let currentDrawingName = "Desenho Livre";
+    let currentBaseUrl = "";
+
+    // =========================================================================
+    // BANCO DE DADOS LOCAL (IndexedDB)
+    // =========================================================================
+    const DB_NAME = "AlbumColorirDB";
+    const DB_VERSION = 1;
+    const STORE_NAME = "versoes";
+    let db = null;
+
+    function openDB() {
+      return new Promise((resolve, reject) => {
+        const req = indexedDB.open(DB_NAME, DB_VERSION);
+        req.onupgradeneeded = (e) => {
+          const database = e.target.result;
+          if (!database.objectStoreNames.contains(STORE_NAME)) {
+            const store = database.createObjectStore(STORE_NAME, { keyPath: "id", autoIncrement: true });
+            store.createIndex("drawingKey", "drawingKey", { unique: false });
+          }
+        };
+        req.onsuccess = (e) => { db = e.target.result; resolve(db); };
+        req.onerror = (e) => reject(e.target.error);
+      });
+    }
+
+    async function saveVersionToDB() {
+      if (!db) await openDB();
+      try {
+        const dataUrl = canvas.toDataURL("image/png");
+        const entry = {
+          drawingKey: currentDrawingKey,
+          drawingName: currentDrawingName,
+          baseUrl: currentBaseUrl,
+          imageData: dataUrl,
+          createdAt: new Date().toISOString()
+        };
+        const tx = db.transaction(STORE_NAME, "readwrite");
+        tx.objectStore(STORE_NAME).add(entry);
+        tx.oncomplete = () => alert(`Versão salva na pasta "${currentDrawingName}"!`);
+        tx.onerror = () => alert("Erro ao salvar no álbum.");
+      } catch (err) {
+        alert("Não foi possível salvar esta imagem (bloqueio de segurança CORS da URL externa).");
+      }
+    }
+
+    async function getAllVersionsFromDB() {
+      if (!db) await openDB();
+      return new Promise((resolve) => {
+        const tx = db.transaction(STORE_NAME, "readonly");
+        const req = tx.objectStore(STORE_NAME).getAll();
+        req.onsuccess = () => resolve(req.result || []);
+        req.onerror = () => resolve([]);
+      });
+    }
+
+    async function deleteVersionFromDB(id) {
+      if (!db) await openDB();
+      return new Promise((resolve) => {
+        const tx = db.transaction(STORE_NAME, "readwrite");
+        tx.objectStore(STORE_NAME).delete(id);
+        tx.oncomplete = () => resolve();
+      });
+    }
+
+    // =========================================================================
+    // ÁLBUM VIRTUAL
+    // =========================================================================
+    const albumModal = document.getElementById("albumModal");
+    const albumGrid = document.getElementById("albumGrid");
+    const albumTitle = document.getElementById("albumTitle");
+    const albumBackBtn = document.getElementById("albumBackBtn");
+
+    function loadCanvasFromDataUrl(dataUrl, key, name, baseUrl) {
+      const img = new Image();
+      img.onload = () => {
+        undoStack.length = 0;
+        resetZoom();
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        currentDrawingKey = key;
+        currentDrawingName = name;
+        currentBaseUrl = baseUrl || "";
+        albumModal.classList.remove("open");
+      };
+      img.src = dataUrl;
+    }
+
+    async function renderAlbumFolders() {
+      albumBackBtn.style.display = "none";
+      albumTitle.textContent = "📁 Meu Álbum (Pastas)";
+      albumGrid.innerHTML = "";
+      const allVersions = await getAllVersionsFromDB();
+      const foldersMap = new Map();
+
+      allVersions.forEach((v) => {
+        if (!foldersMap.has(v.drawingKey)) {
+          foldersMap.set(v.drawingKey, {
+            drawingKey: v.drawingKey,
+            drawingName: v.drawingName,
+            baseUrl: v.baseUrl,
+            versions: []
+          });
+        }
+        foldersMap.get(v.drawingKey).versions.push(v);
+      });
+
+      if (foldersMap.size === 0) {
+        albumGrid.innerHTML = `<div class="empty-msg">Seu álbum ainda está vazio.<br>Pinte um desenho e clique em <b>"Salvar Versão"</b> para criar a primeira pasta!</div>`;
+        return;
+      }
+
+      foldersMap.forEach((folder) => {
+        const card = document.createElement("div");
+        card.className = "card";
+        const coverSrc = folder.baseUrl || folder.versions[folder.versions.length - 1].imageData;
+        const img = document.createElement("img");
+        img.src = coverSrc;
+        img.onclick = () => renderFolderGallery(folder);
+        const title = document.createElement("div");
+        title.className = "card-title";
+        title.textContent = folder.drawingName;
+        const sub = document.createElement("div");
+        sub.className = "card-sub";
+        const count = folder.versions.length;
+        sub.textContent = `${count} ${count === 1 ? "versão salva" : "versões salvas"}`;
+        const openBtn = document.createElement("button");
+        openBtn.className = "small-btn album-btn";
+        openBtn.textContent = "Abrir Pasta";
+        openBtn.onclick = () => renderFolderGallery(folder);
+        card.append(img, title, sub, openBtn);
+        albumGrid.appendChild(card);
+      });
+    }
+
+    function renderFolderGallery(folder) {
+      albumBackBtn.style.display = "inline-block";
+      albumTitle.textContent = `📂 ${folder.drawingName}`;
+      albumGrid.innerHTML = "";
+
+      if (folder.baseUrl) {
+        const baseCard = document.createElement("div");
+        baseCard.className = "card";
+        const badge = document.createElement("span");
+        badge.className = "badge-base";
+        badge.textContent = "DESENHO BASE";
+        const img = document.createElement("img");
+        img.src = folder.baseUrl;
+        img.onclick = () => { loadImageFromUrl(folder.baseUrl, folder.drawingName); albumModal.classList.remove("open"); };
+        const title = document.createElement("div");
+        title.className = "card-title";
+        title.textContent = "Novo em branco";
+        const btn = document.createElement("button");
+        btn.className = "small-btn save-btn";
+        btn.textContent = "Pintar Novo";
+        btn.onclick = () => { loadImageFromUrl(folder.baseUrl, folder.drawingName); albumModal.classList.remove("open"); };
+        baseCard.append(badge, img, title, btn);
+        albumGrid.appendChild(baseCard);
+      }
+
+      const sorted = [...folder.versions].reverse();
+      sorted.forEach((v, idx) => {
+        const card = document.createElement("div");
+        card.className = "card";
+        const img = document.createElement("img");
+        img.src = v.imageData;
+        img.onclick = () => loadCanvasFromDataUrl(v.imageData, v.drawingKey, v.drawingName, v.baseUrl);
+        const dateStr = new Date(v.createdAt).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+        const title = document.createElement("div");
+        title.className = "card-title";
+        title.textContent = `Versão #${sorted.length - idx}`;
+        const sub = document.createElement("div");
+        sub.className = "card-sub";
+        sub.textContent = dateStr;
+        const actions = document.createElement("div");
+        actions.className = "card-actions";
+        const editBtn = document.createElement("button");
+        editBtn.className = "small-btn";
+        editBtn.textContent = "Abrir";
+        editBtn.onclick = () => loadCanvasFromDataUrl(v.imageData, v.drawingKey, v.drawingName, v.baseUrl);
+        const dlBtn = document.createElement("button");
+        dlBtn.className = "small-btn";
+        dlBtn.textContent = "⬇";
+        dlBtn.title = "Baixar PNG";
+        dlBtn.onclick = () => {
+          const a = document.createElement("a");
+          a.href = v.imageData;
+          a.download = `${v.drawingName}_v${sorted.length - idx}.png`;
+          a.click();
+        };
+        const delBtn = document.createElement("button");
+        delBtn.className = "danger-btn";
+        delBtn.textContent = "🗑";
+        delBtn.title = "Excluir versão";
+        delBtn.onclick = async () => {
+          if (confirm("Deseja excluir esta versão salva?")) {
+            await deleteVersionFromDB(v.id);
+            const all = await getAllVersionsFromDB();
+            const remaining = all.filter(x => x.drawingKey === folder.drawingKey);
+            if (remaining.length === 0) renderAlbumFolders();
+            else { folder.versions = remaining; renderFolderGallery(folder); }
+          }
+        };
+        actions.append(editBtn, dlBtn, delBtn);
+        card.append(img, title, sub, actions);
+        albumGrid.appendChild(card);
+      });
+    }
+
+    document.getElementById("saveVersionBtn").onclick = saveVersionToDB;
+    document.getElementById("openAlbumBtn").onclick = () => { albumModal.classList.add("open"); renderAlbumFolders(); };
+    document.getElementById("closeAlbumBtn").onclick = () => albumModal.classList.remove("open");
+    albumBackBtn.onclick = renderAlbumFolders;
+
+    // =========================================================================
+    // HISTÓRICO (DESFAZER)
+    // =========================================================================
+    const undoStack = [];
+    const MAX_HISTORY = 25;
+
+    function saveState() {
+      if (undoStack.length >= MAX_HISTORY) undoStack.shift();
+      undoStack.push(ctx.getImageData(0, 0, canvas.width, canvas.height));
+    }
+
+    function undo() {
+      if (undoStack.length > 0) ctx.putImageData(undoStack.pop(), 0, 0);
+    }
+
+    // =========================================================================
+    // ZOOM E PAN (CORRIGIDO E COM MÁXIMO DOBRADO PARA 10x)
+    // =========================================================================
+    let scale = 1;
+    let panX = 0;
+    let panY = 0;
+    const MIN_SCALE = 1;
+    const MAX_SCALE = 10; // Dobrado de 5 para 10
+
+    function updateTransform() {
+      const vw = viewport.clientWidth || 600;
+      const vh = viewport.clientHeight || 750;
+      panX = Math.min(0, Math.max(vw - vw * scale, panX));
+      panY = Math.min(0, Math.max(vh - vh * scale, panY));
+      canvas.style.transform = `translate(${panX}px, ${panY}px) scale(${scale})`;
+      resetZoomBtn.textContent = `${Math.round(scale * 100)}%`;
+    }
+
+    function zoomAtPoint(cx, cy, factor) {
+      const newScale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale * factor));
+      if (newScale === scale) return;
+      panX = cx - (cx - panX) * (newScale / scale);
+      panY = cy - (cy - panY) * (newScale / scale);
+      scale = newScale;
+      updateTransform();
+    }
+
+    function zoomAtCenter(factor) {
+      const cx = (viewport.clientWidth || 600) / 2;
+      const cy = (viewport.clientHeight || 750) / 2;
+      zoomAtPoint(cx, cy, factor);
+    }
+
+    function resetZoom() {
+      scale = 1; panX = 0; panY = 0;
+      updateTransform();
+    }
+
+    window.addEventListener("resize", updateTransform);
+
+    // =========================================================================
+    // INICIALIZAÇÃO E CARREGAMENTO DE IMAGENS
+    // =========================================================================
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    IMAGES.forEach((item, idx) => {
+      if (!item.url) return;
+      const opt = document.createElement("option");
+      opt.value = item.url;
+      opt.dataset.name = item.name || `Desenho ${idx + 1}`;
+      opt.textContent = item.name || `Desenho ${idx + 1}`;
+      select.appendChild(opt);
+    });
+
+    function loadImageFromUrl(url, customName = "") {
+      if (!url) return;
+      const img = new Image();
+      img.crossOrigin = "anonymous";
+      img.onload = () => {
+        undoStack.length = 0;
+        resetZoom();
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        const imgScale = Math.min(canvas.width / img.width, canvas.height / img.height);
+        const w = img.width * imgScale;
+        const h = img.height * imgScale;
+        ctx.drawImage(img, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
+
+        currentDrawingKey = url;
+        currentBaseUrl = url;
+        const preset = IMAGES.find(i => i.url === url);
+        currentDrawingName = customName || (preset ? preset.name : "Desenho Externo");
+      };
+      img.onerror = () => alert("Não foi possível carregar a imagem (verifique o link ou CORS).");
+      img.src = url;
+    }
+
+    function hexToRgb(hex) {
+      const n = parseInt(hex.slice(1), 16);
+      return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+    }
+
+    function floodFill(startX, startY, fillRgb) {
+      const w = canvas.width;
+      const h = canvas.height;
+      if (startX < 0 || startX >= w || startY < 0 || startY >= h) return;
+
+      const imgData = ctx.getImageData(0, 0, w, h);
+      const data = imgData.data;
+      const idx0 = (startY * w + startX) * 4;
+      const target = [data[idx0], data[idx0 + 1], data[idx0 + 2]];
+      const startLum = 0.299 * target[0] + 0.587 * target[1] + 0.114 * target[2];
+      if (startLum < 65) return;
+
+      const isSameColor =
+        Math.abs(target[0] - fillRgb[0]) <= 6 &&
+        Math.abs(target[1] - fillRgb[1]) <= 6 &&
+        Math.abs(target[2] - fillRgb[2]) <= 6;
+
+      saveState();
+
+      const mask = new Uint8Array(w * h);
+      const queue = new Int32Array(w * h);
+      let head = 0, tail = 0;
+      const startP = startY * w + startX;
+      mask[startP] = 1;
+      queue[tail++] = startP;
+      const tolerance = isSameColor ? 15 : 85;
+
+      const canFill = (i) => {
+        const r = data[i], g = data[i + 1], b = data[i + 2];
+        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+        if (lum < 75) return false;
+        return Math.abs(r - target[0]) <= tolerance &&
+               Math.abs(g - target[1]) <= tolerance &&
+               Math.abs(b - target[2]) <= tolerance;
+      };
+
+      while (head < tail) {
+        const p = queue[head++];
+        const x = p % w, y = (p - x) / w;
+        const i = p * 4;
+        data[i] = fillRgb[0]; data[i + 1] = fillRgb[1]; data[i + 2] = fillRgb[2]; data[i + 3] = 255;
+
+        if (x + 1 < w && !mask[p + 1] && canFill((p + 1) * 4)) { mask[p + 1] = 1; queue[tail++] = p + 1; }
+        if (x - 1 >= 0 && !mask[p - 1] && canFill((p - 1) * 4)) { mask[p - 1] = 1; queue[tail++] = p - 1; }
+        if (y + 1 < h && !mask[p + w] && canFill((p + w) * 4)) { mask[p + w] = 1; queue[tail++] = p + w; }
+        if (y - 1 >= 0 && !mask[p - w] && canFill((p - w) * 4)) { mask[p - w] = 1; queue[tail++] = p - w; }
+      }
+
+      const expandPasses = isSameColor ? 1 : 2;
+      for (let pass = 0; pass < expandPasses; pass++) {
+        const borderPixels = [];
+        for (let p = 0; p < w * h; p++) {
+          if (mask[p] !== 1) continue;
+          const x = p % w, y = (p - x) / w;
+          for (let dy = -1; dy <= 1; dy++) {
+            const ny = y + dy;
+            if (ny < 0 || ny >= h) continue;
+            for (let dx = -1; dx <= 1; dx++) {
+              if (dx === 0 && dy === 0) continue;
+              const nx = x + dx;
+              if (nx < 0 || nx >= w) continue;
+              const np = ny * w + nx;
+              if (mask[np] === 0) { mask[np] = 2; borderPixels.push(np); }
+            }
+          }
+        }
+        for (let k = 0; k < borderPixels.length; k++) {
+          const bp = borderPixels[k];
+          const bi = bp * 4;
+          const r = data[bi], g = data[bi + 1], b = data[bi + 2];
+          const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+          if (lum <= 35) { mask[bp] = 0; continue; }
+          const weight = Math.min(1, Math.max(0.35, (lum - 35) / 180));
+          data[bi] = Math.round(r * (1 - weight) + fillRgb[0] * weight);
+          data[bi + 1] = Math.round(g * (1 - weight) + fillRgb[1] * weight);
+          data[bi + 2] = Math.round(b * (1 - weight) + fillRgb[2] * weight);
+          data[bi + 3] = 255;
+          mask[bp] = lum > 110 ? 1 : 0;
+        }
+      }
+      ctx.putImageData(imgData, 0, 0);
+    }
+
+    function getCanvasCoords(clientX, clientY) {
+      const rect = canvas.getBoundingClientRect();
+      return {
+        x: Math.floor(((clientX - rect.left) / rect.width) * canvas.width),
+        y: Math.floor(((clientY - rect.top) / rect.height) * canvas.height)
+      };
+    }
+
+    // =========================================================================
+    // CONTROLE UNIFICADO DE TOQUE (MOBILE) E MOUSE (PC)
+    // =========================================================================
+    const activePointers = new Map();
+    let isPinching = false;
+    let initialPinchDist = 0;
+    let initialScale = 1;
+    let lastPinchCenter = { x: 0, y: 0 };
+    let pendingAction = null;
+
+    function getPinchDistance(p1, p2) {
+      return Math.hypot(p2.clientX - p1.clientX, p2.clientY - p1.clientY);
+    }
+
+    function getPinchCenter(p1, p2) {
+      const rect = viewport.getBoundingClientRect();
+      return {
+        x: (p1.clientX + p2.clientX) / 2 - rect.left,
+        y: (p1.clientY + p2.clientY) / 2 - rect.top
+      };
+    }
+
+    function executeSingleFingerStart(clientX, clientY) {
+      if (mode === "pan") return;
+      const { x, y } = getCanvasCoords(clientX, clientY);
+      if (mode === "bucket") {
+        floodFill(x, y, hexToRgb(colorPicker.value));
+      } else if (mode === "brush") {
+        saveState();
+        drawing = true;
+        ctx.strokeStyle = colorPicker.value;
+        ctx.lineWidth = Number(sizeRange.value);
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x, y);
+        ctx.stroke();
+      }
+    }
+
+    // Evita menu de contexto ao arrastar com botão direito no PC
+    viewport.addEventListener("contextmenu", (e) => e.preventDefault());
+
+    viewport.addEventListener("pointerdown", (e) => {
+      try { viewport.setPointerCapture(e.pointerId); } catch (_) {}
+      activePointers.set(e.pointerId, e);
+
+      // No PC: botão direito/meio ou modo "Mover" arrasta a imagem
+      if (e.pointerType === "mouse" && (e.button === 1 || e.button === 2 || mode === "pan")) {
+        isPanningMouse = true;
+        lastPanMouse = { x: e.clientX, y: e.clientY };
+        return;
+      }
+
+      if (activePointers.size === 1) {
+        if (mode === "pan") {
+          isPanningMouse = true;
+          lastPanMouse = { x: e.clientX, y: e.clientY };
+        } else if (e.pointerType === "mouse") {
+          executeSingleFingerStart(e.clientX, e.clientY);
+        } else {
+          const cx = e.clientX, cy = e.clientY;
+          pendingAction = setTimeout(() => {
+            pendingAction = null;
+            if (activePointers.size === 1 && !isPinching) {
+              executeSingleFingerStart(cx, cy);
+            }
+          }, 45);
+        }
+      } else if (activePointers.size === 2) {
+        if (pendingAction) { clearTimeout(pendingAction); pendingAction = null; }
+        if (drawing) { drawing = false; undo(); }
+        isPanningMouse = false;
+        isPinching = true;
+        const pts = Array.from(activePointers.values());
+        initialPinchDist = getPinchDistance(pts[0], pts[1]);
+        initialScale = scale;
+        lastPinchCenter = getPinchCenter(pts[0], pts[1]);
+      }
+    });
+
+    viewport.addEventListener("pointermove", (e) => {
+      if (!activePointers.has(e.pointerId)) return;
+      activePointers.set(e.pointerId, e);
+
+      if (isPanningMouse && activePointers.size === 1) {
+        panX += e.clientX - lastPanMouse.x;
+        panY += e.clientY - lastPanMouse.y;
+        lastPanMouse = { x: e.clientX, y: e.clientY };
+        updateTransform();
+        return;
+      }
+
+      if (isPinching && activePointers.size === 2) {
+        const pts = Array.from(activePointers.values());
+        const currentDist = getPinchDistance(pts[0], pts[1]);
+        const currentCenter = getPinchCenter(pts[0], pts[1]);
+        if (initialPinchDist > 0) {
+          const newScale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, initialScale * (currentDist / initialPinchDist)));
+          panX = currentCenter.x - (lastPinchCenter.x - panX) * (newScale / scale);
+          panY = currentCenter.y - (lastPinchCenter.y - panY) * (newScale / scale);
+          scale = newScale;
+          lastPinchCenter = currentCenter;
+          updateTransform();
+        }
+        return;
+      }
+
+      if (!isPinching && activePointers.size === 1) {
+        if (pendingAction && mode === "brush") {
+          clearTimeout(pendingAction);
+          pendingAction = null;
+          executeSingleFingerStart(e.clientX, e.clientY);
+        }
+        if (drawing && mode === "brush") {
+          const { x, y } = getCanvasCoords(e.clientX, e.clientY);
+          ctx.lineTo(x, y);
+          ctx.stroke();
+        }
+      }
+    });
+
+    function handlePointerEnd(e) {
+      try { viewport.releasePointerCapture(e.pointerId); } catch (_) {}
+      activePointers.delete(e.pointerId);
+
+      if (activePointers.size < 2) isPinching = false;
+
+      if (activePointers.size === 0) {
+        isPanningMouse = false;
+        if (pendingAction) {
+          clearTimeout(pendingAction);
+          pendingAction = null;
+          if (mode === "bucket") executeSingleFingerStart(e.clientX, e.clientY);
+        }
+        drawing = false;
+      }
+    }
+
+    viewport.addEventListener("pointerup", handlePointerEnd);
+    viewport.addEventListener("pointercancel", handlePointerEnd);
+
+    // Zoom pela roda do mouse no PC
+    viewport.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      const rect = viewport.getBoundingClientRect();
+      const cx = e.clientX - rect.left;
+      const cy = e.clientY - rect.top;
+      const factor = e.deltaY < 0 ? 1.2 : 0.83;
+      zoomAtPoint(cx, cy, factor);
+    }, { passive: false });
+
+    function setMode(newMode) {
+      mode = newMode;
+      bucketBtn.classList.toggle("active", mode === "bucket");
+      brushBtn.classList.toggle("active", mode === "brush");
+      panBtn.classList.toggle("active", mode === "pan");
+      canvas.style.cursor = mode === "pan" ? "grab" : "crosshair";
+    }
+
+    bucketBtn.onclick = () => setMode("bucket");
+    brushBtn.onclick = () => setMode("brush");
+    panBtn.onclick = () => setMode("pan");
+
+    document.getElementById("undoBtn").onclick = undo;
+    document.getElementById("zoomInBtn").onclick = () => zoomAtCenter(1.3);
+    document.getElementById("zoomOutBtn").onclick = () => zoomAtCenter(0.77);
+    resetZoomBtn.onclick = resetZoom;
+
+    document.getElementById("loadBtn").onclick = () => loadImageFromUrl(urlInput.value.trim());
+    select.onchange = () => {
+      urlInput.value = select.value;
+      const selectedOpt = select.options[select.selectedIndex];
+      loadImageFromUrl(select.value, selectedOpt ? selectedOpt.dataset.name : "");
+    };
+
+    openDB();
+  </script>
+</body>
+</html>
